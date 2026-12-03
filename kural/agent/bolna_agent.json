@@ -1,0 +1,83 @@
+{
+  "_comment": "Bolna agent config for Kural. file_grievance now POSTs a JSON body to /v1/grievance (PII-safe: no phone/name in the URL). The older GET /file still works if your live agent already uses it. Set up in Bolna Agent Studio (see docs/architecture/04-bolna-wiring.md); verify field names against docs.bolna.ai before importing.",
+  "agent_name": "Kural",
+  "transcriber": { "provider": "sarvam", "model": "saaras:v3", "language": "ta", "stream": true },
+  "synthesizer": {
+    "provider": "cartesia", "model": "sonic", "language": "ta", "stream": true,
+    "_fallback": { "provider": "sarvam", "model": "bulbul:v3", "language": "ta" }
+  },
+  "llm": { "provider": "openai", "model": "gpt-4o", "temperature": 0.2,
+           "_note": "any function-calling LLM works (Gemini / Groq / GPT)" },
+  "system_prompt_file": "agent/system_prompt.md",
+  "tools": [
+    {
+      "name": "file_grievance",
+      "description": "Call AFTER the caller confirms. Files the civic grievance and returns a ticket number + owning body. For ELECTRICITY BILL disputes also pass units_used, amount_charged, and (if the caller knows it) expected_amount — the brain computes the over-charge.",
+      "pre_call_message": "Ticket podappren, oru nimisham...",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sector": { "type": "string", "description": "any civic service: electricity, water_supply, sewerage, roads_internal, roads_highway, roads_national, stormwater, streetlight, solid_waste, sanitation_toilet, public_health, stray_animals, food_safety, town_planning, building_approval, hoardings, parks, burial_grounds, birth_certificate, death_certificate, marriage_registration, property_tax, professional_tax, trade_licence, community_certificate, income_certificate, nativity_certificate, patta_chitta, encumbrance_certificate, ration_card, pension, other" },
+          "locality": { "type": "string", "description": "area / street / city the caller said (e.g., 'Kuniyamuthur 12th Street Coimbatore')" },
+          "region": { "type": "string", "description": "chennai | urban | rural" },
+          "severity": { "type": "string", "description": "low | medium | high" },
+          "name": { "type": "string" },
+          "phone": { "type": "string" },
+          "utterance": { "type": "string", "description": "the caller's own words" },
+          "units": { "type": "string", "description": "electricity units consumed (bill disputes only)" },
+          "charged": { "type": "string", "description": "amount the bill charged (bill disputes only)" },
+          "expected": { "type": "string", "description": "the caller's normal/expected bill, if they know it" }
+        },
+        "required": ["sector", "locality"]
+      },
+      "key": "custom_task",
+      "value": {
+        "method": "POST",
+        "url": "https://kural-brain.onrender.com/v1/grievance",
+        "headers": { "Content-Type": "application/json" }
+      },
+      "param": {
+        "sector": "%(sector)s", "locality": "%(locality)s", "region": "%(region)s",
+        "severity": "%(severity)s", "name": "%(name)s", "phone": "%(phone)s",
+        "utterance": "%(utterance)s", "units": "%(units)s",
+        "charged": "%(charged)s", "expected": "%(expected)s", "call_id": "%(call_id)s"
+      }
+    },
+    {
+      "name": "check_area_status",
+      "description": "Call when the caller asks whether an issue is already reported, or to check if their problem is common in the area. Returns how many people already reported the same issue+area.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "locality": { "type": "string" },
+          "sector": { "type": "string" }
+        },
+        "required": ["locality", "sector"]
+      },
+      "key": "custom_task",
+      "value": {
+        "method": "GET",
+        "url": "https://kural-brain.onrender.com/area-status?locality=%(locality)s&sector=%(sector)s",
+        "headers": { "Content-Type": "application/json" }
+      },
+      "param": { "locality": "%(locality)s", "sector": "%(sector)s" }
+    },
+    {
+      "name": "get_ticket_status",
+      "description": "Call when a returning caller gives their ticket number (e.g., KRL-2026-00042) and wants its status.",
+      "parameters": {
+        "type": "object",
+        "properties": { "ticket_id": { "type": "string" } },
+        "required": ["ticket_id"]
+      },
+      "key": "custom_task",
+      "value": {
+        "method": "GET",
+        "url": "https://kural-brain.onrender.com/ticket-status/%(ticket_id)s",
+        "headers": { "Content-Type": "application/json" }
+      },
+      "param": { "ticket_id": "%(ticket_id)s" }
+    }
+  ],
+  "post_call_webhook": "https://kural-brain.onrender.com/call-webhook"
+}
